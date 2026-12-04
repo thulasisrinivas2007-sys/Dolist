@@ -781,6 +781,12 @@ export default function App() {
             </>
           )}
         </main>
+
+        <footer className="border-t border-[#E8E5F0] bg-white py-4 text-center">
+          <p className="text-xs text-[#78718E]">
+            DoList – Git Practice Project
+          </p>
+        </footer>
       </div>
 
       <TaskModal
