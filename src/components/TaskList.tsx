@@ -3,10 +3,13 @@ import {
   AlertTriangle,
   Calendar,
   Check,
+  CheckCircle2,
   ClipboardList,
+  Clock,
   Loader2,
   Pencil,
   Plus,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { formatCreatedDate, formatDueDate } from '../lib/validation';
@@ -22,15 +25,25 @@ interface TaskListProps {
   onDeleteRequest: (task: TaskRecord) => void;
   onCreateTask: () => void;
   onResetFilters: () => void;
+  onLoadSampleTasks?: () => void;
 }
 
-const PRIORITY_TEXT: Record<
+const PRIORITY_STYLES: Record<
   TaskPriority,
-  { label: string; colorClass: string }
+  { label: string; badgeClass: string }
 > = {
-  high: { label: 'High priority', colorClass: 'text-red-700 font-semibold' },
-  medium: { label: 'Medium priority', colorClass: 'text-amber-700 font-medium' },
-  low: { label: 'Low priority', colorClass: 'text-[#5B5670]' },
+  high: {
+    label: 'High priority',
+    badgeClass: 'bg-red-50 text-red-700 border-red-200/80',
+  },
+  medium: {
+    label: 'Medium priority',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200/80',
+  },
+  low: {
+    label: 'Low priority',
+    badgeClass: 'bg-slate-100 text-[#5B5670] border-slate-200/80',
+  },
 };
 
 export const TaskList: React.FC<TaskListProps> = ({
@@ -43,6 +56,7 @@ export const TaskList: React.FC<TaskListProps> = ({
   onDeleteRequest,
   onCreateTask,
   onResetFilters,
+  onLoadSampleTasks,
 }) => {
   if (loading) {
     return (
@@ -75,16 +89,28 @@ export const TaskList: React.FC<TaskListProps> = ({
           No tasks yet
         </h3>
         <p className="mt-1.5 text-sm text-[#5B5670] max-w-sm mx-auto">
-          Create your first task with a title, priority, and optional due date to start tracking your work.
+          Add your first task with a title, description, priority, and due date to start organizing your day.
         </p>
-        <button
-          type="button"
-          onClick={onCreateTask}
-          className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#6D28D9] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#5B21B6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] transition-colors whitespace-nowrap"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>Add First Task</span>
-        </button>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={onCreateTask}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#6D28D9] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#5B21B6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] transition-colors whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Add Task</span>
+          </button>
+          {onLoadSampleTasks && (
+            <button
+              type="button"
+              onClick={onLoadSampleTasks}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#E8E5F0] bg-white px-4 py-2.5 text-sm font-semibold text-[#181424] hover:bg-[#F5F3FF] hover:border-[#D6CCFA] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] transition-colors whitespace-nowrap"
+            >
+              <Sparkles className="h-4 w-4 text-[#6D28D9]" aria-hidden="true" />
+              <span>Load Sample Tasks</span>
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -110,17 +136,21 @@ export const TaskList: React.FC<TaskListProps> = ({
   }
 
   return (
-    <div className="rounded-xl border border-[#E8E5F0] bg-white divide-y divide-[#EFEFF5]">
+    <div className="space-y-3">
       {tasks.map((task) => {
         const isToggling = Boolean(togglingIds[task.id]);
-        const priorityInfo = PRIORITY_TEXT[task.priority] ?? PRIORITY_TEXT.medium;
+        const priorityInfo = PRIORITY_STYLES[task.priority] ?? PRIORITY_STYLES.medium;
         const dueInfo = formatDueDate(task.due_date, task.is_completed);
         const createdText = formatCreatedDate(task.created_at);
 
         return (
           <article
             key={task.id}
-            className="group px-4 py-4 sm:px-5 sm:py-4.5 flex items-start gap-3.5 hover:bg-[#FAF9FD] transition-colors"
+            className={`group rounded-xl border bg-white px-4 py-4 sm:px-5 sm:py-4.5 flex items-start gap-3.5 transition-all ${
+              task.is_completed
+                ? 'border-[#EFEFF5] bg-[#FCFBFE]'
+                : 'border-[#E8E5F0] hover:border-[#D6CCFA] shadow-2xs'
+            }`}
           >
             {/* Completion Toggle */}
             <button
@@ -133,12 +163,12 @@ export const TaskList: React.FC<TaskListProps> = ({
                   : `Mark "${task.title}" as completed`
               }
               aria-pressed={task.is_completed}
-              className="mt-0.5 flex h-10 w-10 -ml-2 -mt-1.5 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] shrink-0"
+              className="flex h-10 w-10 -ml-2 -mt-1.5 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] shrink-0"
             >
               <span
                 className={`flex h-5 w-5 items-center justify-center rounded-md border transition-colors ${
                   task.is_completed
-                    ? 'border-[#6D28D9] bg-[#6D28D9] text-white'
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
                     : 'border-[#C8C2D8] bg-white group-hover:border-[#6D28D9]'
                 }`}
               >
@@ -157,74 +187,84 @@ export const TaskList: React.FC<TaskListProps> = ({
 
             {/* Task Content */}
             <div className="min-w-0 flex-1">
-              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5">
                 <div className="min-w-0 flex-1">
-                  <h3
-                    className={`text-sm sm:text-[15px] font-semibold leading-snug break-words ${
-                      task.is_completed
-                        ? 'line-through text-[#78718E]'
-                        : 'text-[#181424]'
-                    }`}
-                  >
-                    {task.title}
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3
+                      className={`text-sm sm:text-[15px] font-semibold leading-snug break-words ${
+                        task.is_completed
+                          ? 'line-through text-[#78718E]'
+                          : 'text-[#181424]'
+                      }`}
+                    >
+                      {task.title}
+                    </h3>
+                  </div>
 
-                  {task.description && (
+                  {task.description ? (
                     <p
-                      className={`mt-1 text-sm leading-relaxed break-words ${
+                      className={`mt-1.5 text-sm leading-relaxed break-words whitespace-pre-line ${
                         task.is_completed ? 'text-[#8E88A3]' : 'text-[#5B5670]'
                       }`}
                     >
                       {task.description}
                     </p>
+                  ) : (
+                    <p className="mt-1 text-xs italic text-[#9E97B0]">
+                      No description provided
+                    </p>
                   )}
 
-                  {/* Clean unboxed inline metadata (no pill wrappers) */}
-                  <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#78718E]">
-                    <span className={`inline-flex items-center gap-1 ${priorityInfo.colorClass}`}>
+                  {/* Metadata Badges */}
+                  <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ${
+                        task.is_completed
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                          : 'bg-[#F5F3FF] text-[#5B21B6] border-[#E4DCFD]'
+                      }`}
+                    >
+                      {task.is_completed ? (
+                        <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>{task.is_completed ? 'Completed' : 'Pending'}</span>
+                    </span>
+
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ${priorityInfo.badgeClass}`}
+                    >
                       {task.priority === 'high' && (
                         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
                       )}
                       <span>{priorityInfo.label}</span>
                     </span>
 
-                    <span aria-hidden="true">·</span>
-
-                    <span
-                      className={
-                        task.is_completed
-                          ? 'text-emerald-700 font-medium'
-                          : 'text-[#5B5670]'
-                      }
-                    >
-                      {task.is_completed ? 'Completed' : 'Pending'}
-                    </span>
-
-                    {dueInfo && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span
-                          className={`inline-flex items-center gap-1 font-mono-tabular ${
-                            dueInfo.isOverdue
-                              ? 'text-red-700 font-semibold'
-                              : dueInfo.isToday
-                                ? 'text-[#6D28D9] font-medium'
-                                : 'text-[#5B5670]'
-                          }`}
-                        >
-                          <Calendar className="h-3 w-3 shrink-0" aria-hidden="true" />
-                          <span>{dueInfo.label}</span>
-                        </span>
-                      </>
+                    {dueInfo ? (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono-tabular ${
+                          dueInfo.isOverdue
+                            ? 'bg-red-50 text-red-700 border-red-200/80 font-semibold'
+                            : dueInfo.isToday
+                              ? 'bg-[#F5F3FF] text-[#6D28D9] border-[#D6CCFA] font-medium'
+                              : 'bg-[#FAF9FD] text-[#5B5670] border-[#E8E5F0]'
+                        }`}
+                      >
+                        <Calendar className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{dueInfo.label}</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[#EFEFF5] bg-[#FAF9FD] px-2 py-0.5 text-[#78718E]">
+                        <Calendar className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>No due date</span>
+                      </span>
                     )}
 
                     {createdText && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono-tabular">
-                          Added {createdText}
-                        </span>
-                      </>
+                      <span className="font-mono-tabular text-[#78718E] ml-0.5">
+                        Added {createdText}
+                      </span>
                     )}
                   </div>
                 </div>
@@ -235,7 +275,7 @@ export const TaskList: React.FC<TaskListProps> = ({
                     type="button"
                     onClick={() => onEditTask(task)}
                     aria-label={`Edit "${task.title}"`}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[#5B5670] hover:bg-[#F5F3FF] hover:text-[#4C1D95] focus-visible:outline-2 focus-visible:outline-[#6D28D9] transition-colors whitespace-nowrap"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-transparent px-2.5 text-xs font-semibold text-[#5B5670] hover:border-[#E4DCFD] hover:bg-[#F5F3FF] hover:text-[#4C1D95] focus-visible:outline-2 focus-visible:outline-[#6D28D9] transition-colors whitespace-nowrap"
                   >
                     <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Edit</span>
@@ -244,7 +284,7 @@ export const TaskList: React.FC<TaskListProps> = ({
                     type="button"
                     onClick={() => onDeleteRequest(task)}
                     aria-label={`Delete "${task.title}"`}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[#5B5670] hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-red-600 transition-colors whitespace-nowrap"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-transparent px-2.5 text-xs font-semibold text-[#5B5670] hover:border-red-200 hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-red-600 transition-colors whitespace-nowrap"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Delete</span>

@@ -54,8 +54,14 @@ export function validateTaskForm(values: TaskFormValues): {
     if (!DATE_REGEX.test(values.due_date)) {
       errors.due_date = 'Enter a valid date (YYYY-MM-DD).';
     } else {
-      const parsed = new Date(`${values.due_date}T00:00:00`);
-      if (Number.isNaN(parsed.getTime())) {
+      const [year, month, day] = values.due_date.split('-').map(Number);
+      const parsed = new Date(year, month - 1, day);
+      if (
+        Number.isNaN(parsed.getTime()) ||
+        parsed.getFullYear() !== year ||
+        parsed.getMonth() !== month - 1 ||
+        parsed.getDate() !== day
+      ) {
         errors.due_date = 'Enter a valid calendar date.';
       }
     }

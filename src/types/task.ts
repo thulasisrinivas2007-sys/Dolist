@@ -4,6 +4,8 @@ export type TaskStatusFilter = 'all' | 'pending' | 'completed';
 
 export type TaskPriorityFilter = 'all' | TaskPriority;
 
+export type TaskSortOption = 'default' | 'due_date' | 'priority' | 'title';
+
 export type SidebarSection = 'all' | 'pending' | 'completed' | 'high' | 'setup';
 
 export interface TaskRecord {
@@ -22,6 +24,7 @@ export interface TaskFormValues {
   description: string;
   priority: TaskPriority;
   due_date: string;
+  is_completed?: boolean;
 }
 
 export interface ToastMessage {

@@ -61,7 +61,7 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
                 <span className="font-semibold text-[#181424] break-words">
                   &ldquo;{task.title}&rdquo;
                 </span>{' '}
-                from your DoList account.
+                from your task list.
               </p>
             </div>
           </div>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   Database,
   Eye,
@@ -9,7 +10,11 @@ import {
   Lock,
   ShieldCheck,
 } from 'lucide-react';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  isSupabaseConfigured,
+  supabase,
+  type SupabaseHealthResult,
+} from '../lib/supabase';
 import {
   getFriendlyErrorMessage,
   validateEmail,
@@ -20,9 +25,17 @@ import { SetupGuide } from './SetupGuide';
 
 interface AuthPageProps {
   onSuccessToast: (title: string, description?: string) => void;
+  onContinueLocal?: () => void;
+  supabaseHealth?: SupabaseHealthResult;
+  onRefreshHealth?: () => Promise<void> | void;
 }
 
-export const AuthPage: React.FC<AuthPageProps> = ({ onSuccessToast }) => {
+export const AuthPage: React.FC<AuthPageProps> = ({
+  onSuccessToast,
+  onContinueLocal,
+  supabaseHealth,
+  onRefreshHealth,
+}) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -92,6 +105,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSuccessToast }) => {
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
           password,
+          options: {
+            emailRedirectTo: 'http://localhost:3004',
+          },
         });
         if (error) throw error;
 
@@ -119,21 +135,33 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSuccessToast }) => {
   return (
     <div className="min-h-screen bg-[#FAF9FD] flex flex-col">
       <header className="w-full border-b border-[#E8E5F0] bg-white">
-        <div className="mx-auto max-w-6xl px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
+        <div className="mx-auto max-w-6xl px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
           <BrandMark />
-          <button
-            type="button"
-            onClick={() => setShowSetup((prev) => !prev)}
-            className="inline-flex items-center gap-2 rounded-lg border border-[#E8E5F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#181424] hover:bg-[#F5F3FF] hover:border-[#D6CCFA] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] transition-colors whitespace-nowrap shrink-0"
-          >
-            <Database className="h-3.5 w-3.5 text-[#6D28D9]" aria-hidden="true" />
-            <span>{showSetup ? 'Hide SQL & Setup' : 'Database & SQL Setup'}</span>
-          </button>
+          <div className="flex items-center gap-2.5">
+            {onContinueLocal && (
+              <button
+                type="button"
+                onClick={onContinueLocal}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#F5F3FF] px-3.5 py-2 text-xs font-semibold text-[#4C1D95] hover:bg-[#EDE9FE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] transition-colors whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Back to Local Workspace</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowSetup((prev) => !prev)}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#E8E5F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#181424] hover:bg-[#F5F3FF] hover:border-[#D6CCFA] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] transition-colors whitespace-nowrap shrink-0"
+            >
+              <Database className="h-3.5 w-3.5 text-[#6D28D9]" aria-hidden="true" />
+              <span>{showSetup ? 'Hide SQL & Setup' : 'Database & SQL Setup'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-8 py-8 sm:py-12">
-        {!isSupabaseConfigured && (
+        {!isSupabaseConfigured ? (
           <div
             role="status"
             className="mb-8 rounded-xl border border-amber-200 bg-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -149,7 +177,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSuccessToast }) => {
                 </p>
                 <p className="mt-0.5 text-sm text-[#5B5670]">
                   Set <code className="font-mono-tabular text-xs bg-[#F5F3FF] px-1.5 py-0.5 rounded text-[#4C1D95]">VITE_SUPABASE_URL</code> and{' '}
-                  <code className="font-mono-tabular text-xs bg-[#F5F3FF] px-1.5 py-0.5 rounded text-[#4C1D95]">VITE_SUPABASE_ANON_KEY</code> and run the tasks table SQL to enable authentication and live persistence.
+                  <code className="font-mono-tabular text-xs bg-[#F5F3FF] px-1.5 py-0.5 rounded text-[#4C1D95]">VITE_SUPABASE_PUBLISHABLE_KEY</code> (or <code className="font-mono-tabular text-xs bg-[#F5F3FF] px-1.5 py-0.5 rounded text-[#4C1D95]">VITE_SUPABASE_ANON_KEY</code>) and run the tasks table SQL to enable authentication and live persistence.
                 </p>
               </div>
             </div>
@@ -161,7 +189,41 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSuccessToast }) => {
               View Setup Steps
             </button>
           </div>
-        )}
+        ) : supabaseHealth &&
+          (supabaseHealth.state === 'unreachable' ||
+            supabaseHealth.state === 'invalid_key' ||
+            supabaseHealth.state === 'missing_table') ? (
+          <div
+            role="alert"
+            className="mb-8 rounded-xl border border-red-200 bg-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="flex items-start gap-3">
+              <AlertCircle
+                className="h-5 w-5 text-red-600 shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <div>
+                <p className="text-sm font-semibold text-[#181424]">
+                  {supabaseHealth.state === 'unreachable'
+                    ? 'Supabase project URL is unreachable'
+                    : supabaseHealth.state === 'invalid_key'
+                      ? 'Supabase API key rejected'
+                      : 'Supabase tasks table not found'}
+                </p>
+                <p className="mt-0.5 text-sm text-[#5B5670]">
+                  {supabaseHealth.detail}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSetup(true)}
+              className="rounded-lg bg-[#6D28D9] px-4 py-2 text-xs font-semibold text-white hover:bg-[#5B21B6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] transition-colors whitespace-nowrap shrink-0 self-start sm:self-center"
+            >
+              Open Diagnostics
+            </button>
+          </div>
+        ) : null}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
           <div className="lg:col-span-6 space-y-6 pt-2">
@@ -379,7 +441,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSuccessToast }) => {
 
         {showSetup && (
           <div className="mt-10">
-            <SetupGuide />
+            <SetupGuide
+              health={supabaseHealth}
+              onRefreshHealth={onRefreshHealth}
+            />
           </div>
         )}
       </main>

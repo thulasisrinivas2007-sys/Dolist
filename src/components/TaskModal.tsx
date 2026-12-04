@@ -16,6 +16,7 @@ const DEFAULT_VALUES: TaskFormValues = {
   description: '',
   priority: 'medium',
   due_date: '',
+  is_completed: false,
 };
 
 export const TaskModal: React.FC<TaskModalProps> = ({
@@ -38,6 +39,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         description: editingTask.description ?? '',
         priority: editingTask.priority,
         due_date: editingTask.due_date ?? '',
+        is_completed: editingTask.is_completed,
       });
     } else {
       setValues(DEFAULT_VALUES);
@@ -197,12 +199,26 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             </div>
 
             <div>
-              <label
-                htmlFor="task-due-date"
-                className="block text-sm font-medium text-[#181424] mb-1.5"
-              >
-                Due date
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label
+                  htmlFor="task-due-date"
+                  className="block text-sm font-medium text-[#181424]"
+                >
+                  Due date
+                </label>
+                {values.due_date && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setValues((prev) => ({ ...prev, due_date: '' }))
+                    }
+                    disabled={submitting}
+                    className="text-xs font-medium text-[#6D28D9] hover:text-[#4C1D95] disabled:opacity-50"
+                  >
+                    Clear date
+                  </button>
+                )}
+              </div>
               <input
                 id="task-due-date"
                 type="date"
@@ -219,6 +235,50 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               )}
             </div>
           </div>
+
+          {editingTask && (
+            <div>
+              <span className="block text-sm font-medium text-[#181424] mb-1.5">
+                Status
+              </span>
+              <div
+                className="grid grid-cols-2 gap-2 rounded-lg border border-[#E8E5F0] bg-[#FAF9FD] p-1"
+                role="group"
+                aria-label="Task status"
+              >
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() =>
+                    setValues((prev) => ({ ...prev, is_completed: false }))
+                  }
+                  aria-pressed={!values.is_completed}
+                  className={`rounded-md py-2 text-xs font-semibold transition-colors ${
+                    !values.is_completed
+                      ? 'bg-white text-[#4C1D95] shadow-xs'
+                      : 'text-[#5B5670] hover:text-[#181424]'
+                  }`}
+                >
+                  Pending
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() =>
+                    setValues((prev) => ({ ...prev, is_completed: true }))
+                  }
+                  aria-pressed={Boolean(values.is_completed)}
+                  className={`rounded-md py-2 text-xs font-semibold transition-colors ${
+                    values.is_completed
+                      ? 'bg-white text-emerald-700 shadow-xs'
+                      : 'text-[#5B5670] hover:text-[#181424]'
+                  }`}
+                >
+                  Completed
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#EFEFF5]">
             <button

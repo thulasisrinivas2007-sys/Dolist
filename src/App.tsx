@@ -11,9 +11,15 @@ import { TaskFilters } from './components/TaskFilters';
 import { TaskList } from './components/TaskList';
 import { TaskModal } from './components/TaskModal';
 import { ToastContainer } from './components/ToastContainer';
-import { isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  checkSupabaseHealth,
+  isSupabaseConfigured,
+  supabase,
+  type SupabaseHealthResult,
+} from './lib/supabase';
 import { getFriendlyErrorMessage } from './lib/validation';
 import {
+  LOCAL_USER_ID,
   createTask,
   deleteTask,
   fetchTasks,
@@ -23,16 +29,41 @@ import {
 import type {
   SidebarSection,
   TaskFormValues,
+  TaskPriority,
   TaskPriorityFilter,
   TaskRecord,
+  TaskSortOption,
   TaskStatusFilter,
   ToastMessage,
 } from './types/task';
 
+const PRIORITY_RANK: Record<TaskPriority, number> = {
+  high: 0,
+  medium: 1,
+  low: 2,
+};
+
+function getTodayDateString(offsetDays = 0): string {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
+  const [showAuthPage, setShowAuthPage] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [supabaseHealth, setSupabaseHealth] = useState<SupabaseHealthResult>({
+    state: isSupabaseConfigured ? 'checking' : 'not_configured',
+    detail: isSupabaseConfigured
+      ? 'Checking Supabase connection...'
+      : 'Missing VITE_SUPABASE_URL or VITE_SUPABASE_PUBLISHABLE_KEY in .env.',
+  });
+  const [testingConnection, setTestingConnection] = useState(false);
 
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [tasksLoading, setTasksLoading] = useState(false);
@@ -43,6 +74,7 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('all');
   const [priorityFilter, setPriorityFilter] =
     useState<TaskPriorityFilter>('all');
+  const [sortBy, setSortBy] = useState<TaskSortOption>('default');
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
@@ -77,29 +109,104 @@ export default function App() {
     }
 
     let mounted = true;
-    supabase.auth
-      .getSession()
-      .then(({ data, error }) => {
+    const client = supabase;
+
+    const initializeAuthAndCallback = async () => {
+      const searchParams = new URLSearchParams(window.location.search);
+      const hashRaw = window.location.hash.startsWith('#')
+        ? window.location.hash.slice(1)
+        : window.location.hash;
+      const hashParams = new URLSearchParams(hashRaw);
+
+      const callbackError =
+        searchParams.get('error_description') ||
+        hashParams.get('error_description') ||
+        searchParams.get('error') ||
+        hashParams.get('error');
+
+      const code = searchParams.get('code');
+      const tokenHash = searchParams.get('token_hash');
+      const otpType = searchParams.get('type') || hashParams.get('type');
+      const hasAuthCallback = Boolean(
+        callbackError ||
+          code ||
+          tokenHash ||
+          hashParams.get('access_token') ||
+          hashParams.get('refresh_token')
+      );
+
+      try {
+        if (callbackError) {
+          if (mounted) {
+            pushToast('error', 'Authentication callback error', callbackError);
+          }
+        }
+
+        const { data, error } = await client.auth.getSession();
         if (!mounted) return;
+
         if (error) {
           pushToast('error', 'Session error', getFriendlyErrorMessage(error));
         }
-        setSession(data.session ?? null);
-        setAuthLoading(false);
-      })
-      .catch((err) => {
+
+        let activeSession = data.session ?? null;
+
+        if (!activeSession && tokenHash && otpType) {
+          const validTypes = ['signup', 'email', 'recovery', 'magiclink', 'email_change'] as const;
+          if ((validTypes as readonly string[]).includes(otpType)) {
+            const { data: otpData, error: otpError } = await client.auth.verifyOtp({
+              token_hash: tokenHash,
+              type: otpType as (typeof validTypes)[number],
+            });
+            if (!mounted) return;
+            if (otpError) {
+              pushToast('error', 'Email confirmation failed', getFriendlyErrorMessage(otpError));
+            } else if (otpData.session) {
+              activeSession = otpData.session;
+              pushToast('success', 'Email confirmed', 'Your session is now active.');
+            }
+          }
+        } else if (!activeSession && code && !callbackError) {
+          const { data: exchangeData, error: exchangeError } =
+            await client.auth.exchangeCodeForSession(code);
+          if (!mounted) return;
+          if (exchangeError) {
+            pushToast('error', 'Email confirmation failed', getFriendlyErrorMessage(exchangeError));
+          } else if (exchangeData.session) {
+            activeSession = exchangeData.session;
+            pushToast('success', 'Email confirmed', 'Your session is now active.');
+          }
+        } else if (activeSession && hasAuthCallback && !callbackError) {
+          pushToast('success', 'Email confirmed', 'Your session is now active.');
+        }
+
+        setSession(activeSession);
+        if (activeSession) {
+          setShowAuthPage(false);
+        }
+      } catch (err) {
         if (!mounted) return;
         pushToast('error', 'Session error', getFriendlyErrorMessage(err));
-        setAuthLoading(false);
-      });
+      } finally {
+        if (hasAuthCallback) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+        if (mounted) {
+          setAuthLoading(false);
+        }
+      }
+    };
+
+    void initializeAuthAndCallback();
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = client.auth.onAuthStateChange((_event, nextSession) => {
       if (!mounted) return;
       setSession(nextSession);
-      if (!nextSession) {
-        setTasks([]);
+      if (nextSession) {
+        setShowAuthPage(false);
+      } else {
         setTasksError(null);
       }
     });
@@ -110,12 +217,45 @@ export default function App() {
     };
   }, [pushToast]);
 
+  const refreshSupabaseHealth = useCallback(
+    async (notify = false) => {
+      setTestingConnection(true);
+      try {
+        const result = await checkSupabaseHealth(session?.access_token);
+        setSupabaseHealth(result);
+        if (notify) {
+          if (result.state === 'connected' || result.state === 'signed_out') {
+            pushToast(
+              'success',
+              result.state === 'connected'
+                ? 'Supabase Connected'
+                : 'Supabase Reachable (Signed Out)',
+              result.detail
+            );
+          } else {
+            pushToast('error', 'Supabase Connection Check Failed', result.detail);
+          }
+        }
+      } finally {
+        setTestingConnection(false);
+      }
+    },
+    [session?.access_token, pushToast]
+  );
+
+  useEffect(() => {
+    if (!authLoading) {
+      void refreshSupabaseHealth(false);
+    }
+  }, [authLoading, refreshSupabaseHealth]);
+
+  const activeUserId = session?.user?.id ?? LOCAL_USER_ID;
+
   const loadTasks = useCallback(async () => {
-    if (!session?.user?.id) return;
     setTasksLoading(true);
     setTasksError(null);
     try {
-      const rows = await fetchTasks(session.user.id);
+      const rows = await fetchTasks(activeUserId);
       setTasks(rows);
     } catch (err) {
       const friendly = getFriendlyErrorMessage(err);
@@ -124,13 +264,13 @@ export default function App() {
     } finally {
       setTasksLoading(false);
     }
-  }, [session?.user?.id, pushToast]);
+  }, [activeUserId, pushToast]);
 
   useEffect(() => {
-    if (session?.user?.id) {
+    if (!authLoading) {
       void loadTasks();
     }
-  }, [session?.user?.id, loadTasks]);
+  }, [authLoading, loadTasks]);
 
   const counts = useMemo(() => {
     let pending = 0;
@@ -156,23 +296,62 @@ export default function App() {
 
   const filteredTasks = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return tasks.filter((task) => {
+    const matched = tasks.filter((task) => {
       if (statusFilter === 'pending' && task.is_completed) return false;
       if (statusFilter === 'completed' && !task.is_completed) return false;
       if (priorityFilter !== 'all' && task.priority !== priorityFilter) {
         return false;
       }
-      if (query && !task.title.toLowerCase().includes(query)) {
-        return false;
+      if (query) {
+        const titleMatches = task.title.toLowerCase().includes(query);
+        const descMatches = task.description.toLowerCase().includes(query);
+        if (!titleMatches && !descMatches) return false;
       }
       return true;
     });
-  }, [tasks, searchQuery, statusFilter, priorityFilter]);
+
+    if (sortBy === 'default') {
+      return [...matched].sort((a, b) => {
+        if (a.is_completed !== b.is_completed) {
+          return a.is_completed ? 1 : -1;
+        }
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      });
+    }
+
+    if (sortBy === 'due_date') {
+      return [...matched].sort((a, b) => {
+        if (a.is_completed !== b.is_completed) {
+          return a.is_completed ? 1 : -1;
+        }
+        if (!a.due_date && !b.due_date) {
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        }
+        if (!a.due_date) return 1;
+        if (!b.due_date) return -1;
+        return a.due_date.localeCompare(b.due_date);
+      });
+    }
+
+    if (sortBy === 'priority') {
+      return [...matched].sort((a, b) => {
+        if (a.is_completed !== b.is_completed) {
+          return a.is_completed ? 1 : -1;
+        }
+        const diff = PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
+        if (diff !== 0) return diff;
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      });
+    }
+
+    return [...matched].sort((a, b) => a.title.localeCompare(b.title));
+  }, [tasks, searchQuery, statusFilter, priorityFilter, sortBy]);
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 ||
     statusFilter !== 'all' ||
-    priorityFilter !== 'all';
+    priorityFilter !== 'all' ||
+    sortBy !== 'default';
 
   const handleSelectSection = (section: SidebarSection) => {
     setActiveSection(section);
@@ -225,6 +404,7 @@ export default function App() {
     setSearchQuery('');
     setStatusFilter('all');
     setPriorityFilter('all');
+    setSortBy('default');
     if (activeSection !== 'setup') {
       setActiveSection('all');
     }
@@ -241,17 +421,16 @@ export default function App() {
   };
 
   const handleSaveTask = async (values: TaskFormValues) => {
-    if (!session?.user?.id) return;
     setSavingTask(true);
     try {
       if (editingTask) {
-        const updated = await updateTask(session.user.id, editingTask.id, values);
+        const updated = await updateTask(activeUserId, editingTask.id, values);
         setTasks((prev) =>
           prev.map((item) => (item.id === updated.id ? updated : item))
         );
         pushToast('success', 'Task updated', `"${updated.title}" has been saved.`);
       } else {
-        const created = await createTask(session.user.id, values);
+        const created = await createTask(activeUserId, values);
         setTasks((prev) => [created, ...prev]);
         pushToast('success', 'Task created', `"${created.title}" added to your list.`);
       }
@@ -269,7 +448,7 @@ export default function App() {
   };
 
   const handleToggleComplete = async (task: TaskRecord) => {
-    if (!session?.user?.id || togglingIds[task.id]) return;
+    if (togglingIds[task.id]) return;
 
     const nextState = !task.is_completed;
     setTogglingIds((prev) => ({ ...prev, [task.id]: true }));
@@ -281,7 +460,7 @@ export default function App() {
 
     try {
       const updated = await toggleTaskCompletion(
-        session.user.id,
+        activeUserId,
         task.id,
         nextState
       );
@@ -314,10 +493,10 @@ export default function App() {
   };
 
   const handleConfirmDelete = async () => {
-    if (!session?.user?.id || !deleteTarget) return;
+    if (!deleteTarget) return;
     setDeletingTask(true);
     try {
-      await deleteTask(session.user.id, deleteTarget.id);
+      await deleteTask(activeUserId, deleteTarget.id);
       setTasks((prev) => prev.filter((item) => item.id !== deleteTarget.id));
       pushToast('success', 'Task deleted', `"${deleteTarget.title}" was removed.`);
       setDeleteTarget(null);
@@ -329,6 +508,44 @@ export default function App() {
       );
     } finally {
       setDeletingTask(false);
+    }
+  };
+
+  const handleLoadSampleTasks = async () => {
+    const samples: TaskFormValues[] = [
+      {
+        title: 'Plan weekly sprint goals',
+        description: 'Review backlog priorities and confirm deliverables for the upcoming week.',
+        priority: 'high',
+        due_date: getTodayDateString(0),
+        is_completed: false,
+      },
+      {
+        title: 'Prepare project presentation slides',
+        description: 'Summarize key milestones, metrics, and next steps for the team demo.',
+        priority: 'medium',
+        due_date: getTodayDateString(2),
+        is_completed: false,
+      },
+      {
+        title: 'Clean up workspace bookmarks',
+        description: 'Organize saved references and archive completed research links.',
+        priority: 'low',
+        due_date: getTodayDateString(-1),
+        is_completed: true,
+      },
+    ];
+
+    try {
+      const createdTasks: TaskRecord[] = [];
+      for (const sample of samples) {
+        const created = await createTask(activeUserId, sample);
+        createdTasks.push(created);
+      }
+      setTasks((prev) => [...createdTasks, ...prev]);
+      pushToast('success', 'Sample tasks added', '3 sample tasks loaded into your list.');
+    } catch (err) {
+      pushToast('error', 'Could not load samples', getFriendlyErrorMessage(err));
     }
   };
 
@@ -355,13 +572,16 @@ export default function App() {
     );
   }
 
-  if (!session) {
+  if (showAuthPage && !session) {
     return (
       <>
         <AuthPage
           onSuccessToast={(title, description) =>
             pushToast('success', title, description)
           }
+          onContinueLocal={() => setShowAuthPage(false)}
+          supabaseHealth={supabaseHealth}
+          onRefreshHealth={() => refreshSupabaseHealth(true)}
         />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
@@ -385,8 +605,13 @@ export default function App() {
         activeSection={activeSection}
         onSelectSection={handleSelectSection}
         onNewTask={openCreateModal}
-        userEmail={session.user.email ?? 'Authenticated user'}
+        isAuthenticated={Boolean(session)}
+        userEmail={session?.user?.email ?? 'Local Workspace'}
+        supabaseHealth={supabaseHealth}
+        testingConnection={testingConnection}
+        onTestConnection={() => void refreshSupabaseHealth(true)}
         onSignOut={handleSignOut}
+        onOpenAuth={() => setShowAuthPage(true)}
         signingOut={signingOut}
         counts={counts}
         mobileOpen={mobileMenuOpen}
@@ -414,7 +639,7 @@ export default function App() {
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#6D28D9] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#5B21B6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] transition-colors whitespace-nowrap shrink-0"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>New Task</span>
+            <span>Add Task</span>
           </button>
         </header>
 
@@ -474,7 +699,10 @@ export default function App() {
           </div>
 
           {activeSection === 'setup' ? (
-            <SetupGuide />
+            <SetupGuide
+              health={supabaseHealth}
+              onRefreshHealth={() => refreshSupabaseHealth(true)}
+            />
           ) : (
             <>
               <StatsStrip
@@ -496,19 +724,23 @@ export default function App() {
                     />
                     <div>
                       <p className="text-sm font-semibold text-[#181424]">
-                        Unable to sync tasks with Supabase
+                        {session
+                          ? 'Unable to sync tasks with Supabase'
+                          : 'Unable to load local tasks'}
                       </p>
                       <p className="mt-0.5 text-sm text-[#5B5670]">{tasksError}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleSelectSection('setup')}
-                      className="rounded-lg border border-[#E8E5F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#181424] hover:bg-[#F5F3FF] whitespace-nowrap"
-                    >
-                      View SQL Setup
-                    </button>
+                    {session && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectSection('setup')}
+                        className="rounded-lg border border-[#E8E5F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#181424] hover:bg-[#F5F3FF] whitespace-nowrap"
+                      >
+                        View SQL Setup
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void loadTasks()}
@@ -527,6 +759,9 @@ export default function App() {
                 onStatusChange={handleStatusChange}
                 priorityFilter={priorityFilter}
                 onPriorityChange={handlePriorityChange}
+                sortBy={sortBy}
+                onSortChange={setSortBy}
+                counts={counts}
                 hasActiveFilters={hasActiveFilters}
                 onResetFilters={handleResetFilters}
               />
@@ -541,6 +776,7 @@ export default function App() {
                 onDeleteRequest={setDeleteTarget}
                 onCreateTask={openCreateModal}
                 onResetFilters={handleResetFilters}
+                onLoadSampleTasks={() => void handleLoadSampleTasks()}
               />
             </>
           )}
